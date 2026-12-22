@@ -20,26 +20,35 @@ function adimSec(T) {
   const i = kis(Math.floor(T - 1 + .02), 0, 5);
   noktalar.forEach((n, k) => n.style.setProperty('--d', kis(T - 1 - k).toFixed(3)));
   if (i === aktif) return; aktif = i;
-  adimlar.forEach((a, k) => { a.classList.toggle('acik', k === i); $('button', a).setAttribute('aria-expanded', k === i); });
+  adimlar.forEach((a, k) => a.classList.toggle('acik', k === i));
   noktalar.forEach((n, k) => n.setAttribute('aria-current', k === i ? 'step' : 'false'));
+}
+// Yazılar kaydırmaya bağlı: sağdan girer, yerinde okunur, soldan çıkar. --x: 1 sağda, 0 yerinde, -1 solda
+let sonYazi = -1;
+function yaziKay(T) {
+  if (sakin.matches || Math.abs(T - sonYazi) < .0002) return; sonYazi = T;
+  adimlar.forEach((a, i) => {
+    const p = T - 1 - i, gir = i ? 1 - (1 - kis((p + .1) / .3)) ** 3 : 1, cik = i < 5 ? kis((p - .76) / .22) ** 2 : 0;
+    a.style.setProperty('--x', (1 - gir - cik).toFixed(4));
+    a.style.setProperty('--o', cik >= 1 ? 0 : kis(gir * 3).toFixed(3));
+  });
 }
 function adimaGit(i) {
   const uz = hikaye.offsetHeight - innerHeight;
   scrollTo({ top: hikaye.offsetTop + uz * (i + .72) / 6, behavior: sakin.matches ? 'auto' : 'smooth' });
 }
-adimlar.forEach((a, i) => $('button', a).addEventListener('click', () => adimaGit(i)));
 noktalar.forEach((n, i) => n.addEventListener('click', () => adimaGit(i)));
 
 const dokunmatik = matchMedia('(pointer: coarse)').matches;
-const sahneBaslat = () => {
+const sahneBaslat = async () => {
   performance.mark('kur0');
-  try { sahne = sahneKur(tuval, { hafif: dokunmatik }); } catch (e) {
-    kok.classList.add('duz'); const f = () => adimSec(olc().T); f(); addEventListener('scroll', f, { passive: true }); return;
+  try { sahne = await sahneKur(tuval, { hafif: dokunmatik }); } catch (e) {
+    console.warn(e); kok.classList.add('duz'); const f = () => { const { T } = olc(); adimSec(T); yaziKay(T); }; f(); addEventListener('scroll', f, { passive: true }); return;
   }
   performance.mark('kur1');
   let T = olc().T, N = olc().gece, son = 0, kare = 0, dpr = Math.min(devicePixelRatio || 1, dokunmatik ? 1.5 : 2), yavas = 0, giris = sakin.matches ? 1 : 0;
   const fare = [0, 0];
-  const boyutla = () => sahne.boyut(tuval.clientWidth, tuval.clientHeight, dpr);
+  const boyutla = () => { sahne.st.bas = kis(($('.giris-ic').getBoundingClientRect().bottom + scrollY + 6) / innerHeight, .3, .72); sahne.boyut(tuval.clientWidth, tuval.clientHeight, dpr); };
   boyutla(); new ResizeObserver(boyutla).observe(tuval);
   if (!dokunmatik) addEventListener('pointermove', e => { fare[0] = e.clientX / innerWidth - .5; fare[1] = e.clientY / innerHeight - .5; }, { passive: true });
   tuval.addEventListener('webglcontextlost', () => kok.classList.add('duz'));
@@ -52,27 +61,29 @@ const sahneBaslat = () => {
     requestAnimationFrame(dongu);
     const dt = Math.min(.1, (z - son) / 1000 || .016); son = z;
     const h = olc(); adimSec(h.T);
-    if (ortulu()) { T = h.T; N = h.gece; return; }
+    if (ortulu()) { T = h.T; N = h.gece; yaziKay(T); return; }
     let hedef = h.T;
-    if (sakin.matches) hedef = hedef < 1 ? 0 : Math.min(7, Math.floor(hedef) + .97);
+    if (sakin.matches) hedef = hedef < 1 ? 0 : hedef >= 6 ? 7 : Math.floor(hedef) + .86;
     const fark = Math.abs(hedef - T), oynuyor = fark > .0004 || giris < 1 || Math.abs(h.gece - N) > .002;
     const k = sakin.matches ? 1 : 1 - Math.exp(-dt * 7);
-    T += (hedef - T) * k; N += (h.gece - N) * (sakin.matches ? 1 : 1 - Math.exp(-dt * 5)); giris = Math.min(1, giris + dt / 1.6);
+    T += (hedef - T) * k; N += (h.gece - N) * (sakin.matches ? 1 : 1 - Math.exp(-dt * 5)); giris = Math.min(1, giris + dt / 1.6); yaziKay(T);
     if (sakin.matches && !oynuyor && kare > 2 && kare++ % 30) return;
     kare++;
     if (!oynuyor && kare % 2) return;  // boşta yarı hız: pil dostu
     const f = sahne.st.fare, a = 1 - Math.exp(-dt * 4);
-    if (!sakin.matches) { const g = (1 - giris) ** 3; f[0] += (fare[0] - f[0]) * a; f[1] += (fare[1] - f[1]) * a; f[0] += g * .12; }
+    if (!sakin.matches) { sahne.st.don = 16 * (1 - giris) ** 3; f[0] += (fare[0] - f[0]) * a; f[1] += (fare[1] - f[1]) * a; }
     sahne.ciz(T, N, sakin.matches ? 0 : z / 1000);
     if (oynuyor && kare > 30) {        // zorlanan cihazda çözünürlüğü kademeli düşür
       yavas = yavas * .95 + dt * 1000 * .05;
-      if (yavas > 27 && dpr > 1) { dpr = Math.max(1, dpr - .25); yavas = 16; boyutla(); }
+      if (yavas > 26 && sahne.st.ao !== false && dpr <= 1.25) { sahne.st.ao = false; yavas = 16; }
+      else if (yavas > 26 && dpr > 1) { dpr = Math.max(1, dpr - .25); yavas = 16; boyutla(); }
     }
   };
     // bütün gölgelendiriciler paralel derlensin; kaydırırken ilk görünmede takılma olmaz
   sahne.isit().then(() => { sahne.ciz(T, N, 0); kok.classList.add('hazir'); son = performance.now(); requestAnimationFrame(dongu); });
   window.__sahne = sahne;
 };
+yaziKay(olc().T); adimSec(olc().T);
 // önce yazılar boyansın, ağır iş sonra başlasın
 requestAnimationFrame(() => setTimeout(sahneBaslat, 60));
 
